@@ -722,7 +722,7 @@ let state = {
   },
   sha: null,
   message: '',
-  ui: { mealsOpen: true, workoutsOpen: true, mealsLimit: 3, workoutsLimit: 3, history7Open: false, historyMonth: null },
+  ui: { mealsOpen: true, workoutsOpen: true, mealsLimit: 3, workoutsLimit: 3, history7Open: false, historyMonth: null, workoutSubTab: 'log', planDayIdx: null },
   // ── Auth ──
   sessionToken: null,
   user: {}
@@ -1813,7 +1813,7 @@ function renderDayList() {
   return `<ul class="text-sm">${foods || '<li class="text-stone-400 py-2">ยังไม่มีอาหาร</li>'}${works ? `<li class="pt-4 pb-1 font-black text-stone-900">Workout</li>${works}` : ''}</ul>`;
 }
 function foodEmoji(menu='') { const m=menu.toLowerCase(); if(m.includes('กาแฟ')||m.includes('อเมริกาโน'))return'☕'; if(m.includes('เวย์'))return'🥤'; if(m.includes('ข้าว'))return'🍚'; if(m.includes('ไก่'))return'🍗'; if(m.includes('กล้วย'))return'🍌'; return'🍽️'; }
-function workEmoji(type='') { const t=String(type).toLowerCase(); if(t.includes('run'))return'🏃'; if(t.includes('walk'))return'🚶'; if(t.includes('ride')||t.includes('cycling'))return'🚴'; if(t.includes('basket'))return'🏀'; if(t.includes('weight')||t.includes('strength'))return'🏋️'; if(t.includes('swim'))return'🏊'; if(t.includes('badminton'))return'🏸'; if(t.includes('football')||t.includes('soccer'))return'⚽'; if(t.includes('yoga'))return'🧘'; if(t.includes('hiit')||t.includes('circuit'))return'⚡'; if(t.includes('jump')||t.includes('rope'))return'🪢'; if(t.includes('stretch')||t.includes('flex'))return'🤸'; if(t.includes('muay')||t.includes('box')||t.includes('martial'))return'🥊'; if(t.includes('hike'))return'🥾'; if(t.includes('tennis'))return'🎾'; if(t.includes('dance')||t.includes('zumba'))return'💃'; if(t.includes('pilates'))return'🧘'; if(t.includes('climb'))return'🧗'; if(t.includes('row')||t.includes('kayak'))return'🚣'; if(t.includes('golf'))return'⛳'; if(t.includes('volleyball'))return'🏐'; if(t.includes('pickleball'))return'🏓'; if(t.includes('table tennis'))return'🏓'; if(t.includes('crossfit'))return'🏅'; if(t.includes('skate'))return'🛹'; if(t.includes('stair')||t.includes('elliptical'))return'🔄'; return'💪'; }
+function workEmoji(type='') { const t=String(type).toLowerCase(); if(t.includes('run')||t.includes('zone'))return'🏃'; if(t.includes('walk'))return'🚶'; if(t.includes('ride')||t.includes('cycling'))return'🚴'; if(t.includes('basket'))return'🏀'; if(t.includes('weight')||t.includes('strength'))return'🏋️'; if(t.includes('swim'))return'🏊'; if(t.includes('badminton'))return'🏸'; if(t.includes('football')||t.includes('soccer'))return'⚽'; if(t.includes('yoga'))return'🧘'; if(t.includes('hiit')||t.includes('circuit'))return'⚡'; if(t.includes('jump')||t.includes('rope'))return'🪢'; if(t.includes('stretch')||t.includes('flex'))return'🤸'; if(t.includes('muay')||t.includes('box')||t.includes('martial'))return'🥊'; if(t.includes('hike'))return'🥾'; if(t.includes('tennis'))return'🎾'; if(t.includes('dance')||t.includes('zumba'))return'💃'; if(t.includes('pilates'))return'🧘'; if(t.includes('climb'))return'🧗'; if(t.includes('row')||t.includes('kayak'))return'🚣'; if(t.includes('golf'))return'⛳'; if(t.includes('volleyball'))return'🏐'; if(t.includes('pickleball'))return'🏓'; if(t.includes('table tennis'))return'🏓'; if(t.includes('crossfit'))return'🏅'; if(t.includes('skate'))return'🛹'; if(t.includes('stair')||t.includes('elliptical'))return'🔄'; return'💪'; }
 
 function renderMiniHistory() {
   const out = [];
@@ -2138,21 +2138,398 @@ async function addFood(ev) {
   await withBtnLoading(btn, 'กำลังบันทึก...', () => saveData('Add food'));
 }
 
+const PLAN_DAYS_TH = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'];
+const PLAN_DAYS_FULL = ['วันจันทร์', 'วันอังคาร', 'วันพุธ', 'วันพฤหัสบดี', 'วันศุกร์', 'วันเสาร์', 'วันอาทิตย์'];
+
+function weekdayMon0(dateStr = state.selectedDate) {
+  const [y, m, d] = (dateStr || todayStr()).split('-').map(Number);
+  return (new Date(y, m - 1, d).getDay() + 6) % 7;
+}
+
+function getWorkoutPlanCfg() {
+  return {
+    level: 'intermediate',
+    daysPerWeek: 5,
+    z2Min: 40,
+    focus: 'balanced',
+    ...(state.data.workoutPlan?.cfg || {})
+  };
+}
+
+function zone2HrText() {
+  const age = Number(state.data.profile?.age || 0);
+  if (age > 10 && age < 100) {
+    const maxHr = 220 - age;
+    return `${Math.round(maxHr * 0.60)}–${Math.round(maxHr * 0.70)} bpm (60–70% Max HR)`;
+  }
+  return '60–70% Max HR (วิ่งช้า คุยเป็นประโยคได้)';
+}
+
+function buildWorkoutPlan(cfg = getWorkoutPlanCfg()) {
+  const { level, daysPerWeek, z2Min, focus } = cfg;
+  const hr = zone2HrText();
+  const isBeg = level === 'beginner';
+  const isAdv = level === 'advanced';
+
+  const exPull = isBeg
+    ? [
+        { name: 'Dead Hang (ห้อยบาร์โหน)', detail: '3 เซต × 20–30 วิ • พัก 60 วิ', eq: 'บาร์โหน' },
+        { name: 'Negative Pull-ups (ลงช้าๆ 3–5 วิ)', detail: '3 เซต × 4–6 ครั้ง • พัก 90 วิ', eq: 'บาร์โหน' },
+        { name: 'Australian / Inverted Row (ดึงตัวใต้บาร์คู่)', detail: '3 เซต × 8–12 ครั้ง • พัก 90 วิ', eq: 'บาร์คู่' },
+      ]
+    : isAdv
+    ? [
+        { name: 'Chest-to-Bar / Explosive Pull-ups', detail: '4 เซต × 8–10 ครั้ง • พัก 120 วิ', eq: 'บาร์โหน' },
+        { name: 'L-Sit Pull-ups หรือ Chin-ups ช้าๆ', detail: '4 เซต × 6–8 ครั้ง • พัก 120 วิ', eq: 'บาร์โหน' },
+        { name: 'Archer / Typewriter Pull-ups', detail: '3 เซต × 6 ครั้ง • พัก 90 วิ', eq: 'บาร์โหน' },
+      ]
+    : [
+        { name: 'Pull-ups (จับคว่ำมือ)', detail: '4 เซต × 5–8 ครั้ง • พัก 90 วิ', eq: 'บาร์โหน' },
+        { name: 'Chin-ups (จับหงายมือ เน้นแขน+หลัง)', detail: '3 เซต × 6–10 ครั้ง • พัก 90 วิ', eq: 'บาร์โหน' },
+        { name: 'Scapular Pull-ups (ดึงสะบักคุมไหล่)', detail: '3 เซต × 10–12 ครั้ง • พัก 60 วิ', eq: 'บาร์โหน' },
+      ];
+
+  const exPush = isBeg
+    ? [
+        { name: 'Parallel Bar Support Hold (ยันตัวบนบาร์คู่)', detail: '3 เซต × 20–30 วิ • พัก 60 วิ', eq: 'บาร์คู่' },
+        { name: 'Negative Dips (ลงช้าๆ 3 วิ บนบาร์คู่)', detail: '3 เซต × 4–6 ครั้ง • พัก 90 วิ', eq: 'บาร์คู่' },
+        { name: 'Incline Push-ups (วิดพื้นมือจับบาร์คู่)', detail: '3 เซต × 10–12 ครั้ง • พัก 60 วิ', eq: 'บาร์คู่' },
+      ]
+    : isAdv
+    ? [
+        { name: 'Deep Parallel Bar Dips (ลงลึกคุมจังหวะ)', detail: '4 เซต × 10–15 ครั้ง • พัก 90 วิ', eq: 'บาร์คู่' },
+        { name: 'Straight Bar / Korean Dips หรือ Slow Tempo Dips', detail: '4 เซต × 8–10 ครั้ง • พัก 90 วิ', eq: 'บาร์คู่' },
+        { name: 'Pseudo Planche / Pike Push-ups', detail: '3 เซต × 8–12 ครั้ง • พัก 90 วิ', eq: 'บอดี้เวท' },
+      ]
+    : [
+        { name: 'Parallel Bar Dips (ดิปบาร์คู่)', detail: '4 เซต × 8–12 ครั้ง • พัก 90 วิ', eq: 'บาร์คู่' },
+        { name: 'Push-ups (วิดพื้นช้าๆ อกแตะพื้น)', detail: '3 เซต × 12–15 ครั้ง • พัก 60 วิ', eq: 'บอดี้เวท' },
+        { name: 'Pike Push-ups (เน้นหัวไหล่)', detail: '3 เซต × 8–10 ครั้ง • พัก 75 วิ', eq: 'บอดี้เวท' },
+      ];
+
+  const exCore = isBeg
+    ? [
+        { name: 'Hanging Knee Raises (ยกเข่าห้อยบาร์)', detail: '3 เซต × 8–12 ครั้ง • พัก 60 วิ', eq: 'บาร์โหน' },
+        { name: 'Plank', detail: '3 เซต × 30–45 วิ • พัก 45 วิ', eq: 'บอดี้เวท' },
+      ]
+    : isAdv
+    ? [
+        { name: 'Toes-to-Bar (ยกปลายเท้าแตะบาร์)', detail: '4 เซต × 8–12 ครั้ง • พัก 75 วิ', eq: 'บาร์โหน' },
+        { name: 'L-Sit Hold บนบาร์คู่', detail: '4 เซต × 15–25 วิ • พัก 60 วิ', eq: 'บาร์คู่' },
+      ]
+    : [
+        { name: 'Hanging Leg Raises (ยกขาตรงห้อยบาร์)', detail: '3 เซต × 8–12 ครั้ง • พัก 60 วิ', eq: 'บาร์โหน' },
+        { name: 'Tuck L-Sit Hold บนบาร์คู่', detail: '3 เซต × 15–20 วิ • พัก 60 วิ', eq: 'บาร์คู่' },
+      ];
+
+  const exLegs = isBeg
+    ? [
+        { name: 'Bodyweight Squats', detail: '3 เซต × 15 ครั้ง • พัก 60 วิ', eq: 'บอดี้เวท' },
+        { name: 'Reverse Lunges', detail: '3 เซต × 10 ครั้ง/ข้าง • พัก 60 วิ', eq: 'บอดี้เวท' },
+      ]
+    : isAdv
+    ? [
+        { name: 'Pistol Squat Progressions (จับบาร์คู่ช่วยทรงตัว)', detail: '4 เซต × 6–8 ครั้ง/ข้าง • พัก 90 วิ', eq: 'บาร์คู่' },
+        { name: 'Bulgarian Split Squats (ช้าๆ)', detail: '3 เซต × 12 ครั้ง/ข้าง • พัก 75 วิ', eq: 'บอดี้เวท' },
+      ]
+    : [
+        { name: 'Bulgarian Split Squats', detail: '3 เซต × 10–12 ครั้ง/ข้าง • พัก 75 วิ', eq: 'บอดี้เวท' },
+        { name: 'Calf Raises + Bodyweight Squats', detail: '3 เซต × 15 ครั้ง • พัก 60 วิ', eq: 'บอดี้เวท' },
+      ];
+
+  const focusExtra = focus === 'pull'
+    ? { name: 'โบนัสเน้นดึง: Isometric Top Hold (ค้างคางเหนือบาร์)', detail: '3 เซต × 10–15 วิ • พัก 60 วิ', eq: 'บาร์โหน' }
+    : focus === 'push'
+    ? { name: 'โบนัสเน้นดิป: Paused Dips (ค้างจุดล่าง 2 วิ)', detail: '3 เซต × 6–8 ครั้ง • พัก 75 วิ', eq: 'บาร์คู่' }
+    : null;
+
+  const caliFullA = {
+    kind: 'calisthenics',
+    type: 'Calisthenics',
+    title: 'Calisthenics A: บาร์โหน + บาร์คู่ + แกนกลาง',
+    durationMin: isBeg ? 35 : isAdv ? 50 : 45,
+    note: 'วอร์มหัวไหล่/ข้อมือ 5 นาที ก่อนเริ่มทุกครั้ง',
+    exercises: [exPull[0], exPush[0], exPull[1], exPush[1], exCore[0], ...(focusExtra ? [focusExtra] : [])]
+  };
+
+  const caliFullB = {
+    kind: 'calisthenics',
+    type: 'Calisthenics',
+    title: 'Calisthenics B: ดิป + ดึงข้อ + ขา',
+    durationMin: isBeg ? 35 : isAdv ? 50 : 45,
+    note: 'คุมฟอร์มให้สะอาด เน้นลงช้า-ขึ้นนิ่ง ไม่เหวี่ยงตัว',
+    exercises: [exPush[0], exPull[1], exPush[2], exLegs[0], exLegs[1], exCore[1]]
+  };
+
+  const caliPull = {
+    kind: 'calisthenics',
+    type: 'Calisthenics',
+    title: 'Calisthenics Pull: เน้นบาร์โหน & แกนกลาง',
+    durationMin: isBeg ? 35 : isAdv ? 50 : 40,
+    note: 'เน้นดึงสะบักลงก่อนงอแขน ช่วยเซฟไหล่และโดนหลังเต็มๆ',
+    exercises: [...exPull, ...exCore, ...(focus === 'pull' && focusExtra ? [focusExtra] : [])]
+  };
+
+  const caliPush = {
+    kind: 'calisthenics',
+    type: 'Calisthenics',
+    title: 'Calisthenics Push: เน้นบาร์คู่ (Dip) & ขา',
+    durationMin: isBeg ? 35 : isAdv ? 50 : 40,
+    note: 'ตอนดิป กดไหล่ลงห่างจากหู โน้มตัวเล็กน้อยเพื่อโดนทั้งอกและหลังแขน',
+    exercises: [...exPush, ...exLegs, ...(focus === 'push' && focusExtra ? [focusExtra] : [])]
+  };
+
+  const makeZone2 = (extraMin = 0, label = 'วิ่ง Zone 2 (Aerobic Base)') => {
+    const mins = Number(z2Min || 40) + extraMin;
+    return {
+      kind: 'zone2',
+      type: 'Zone 2',
+      title: label,
+      durationMin: mins,
+      note: `คุมหัวใจให้อยู่ช่วง ${hr}`,
+      exercises: [
+        { name: 'วอร์มอัพเดินเร็ว + ยืดแบบเคลื่อนไหว', detail: '5 นาที', eq: 'วอร์ม' },
+        { name: `วิ่งช้าสม่ำเสมอ Zone 2 (${hr})`, detail: `${mins} นาที • หายใจจมูกได้/คุยเป็นประโยคได้`, eq: 'วิ่ง Zone 2' },
+        { name: 'คูลดาวน์เดินช้า + ยืดน่อง/สะโพก', detail: '5 นาที', eq: 'คูลดาวน์' }
+      ]
+    };
+  };
+
+  const restDay = (title = 'พักฟื้น (Rest Day)', note = 'พักกล้ามเนื้อให้ซ่อมแซมและเติบโต ดื่มน้ำ+กินโปรตีนให้ถึงเป้า') => ({
+    kind: 'rest',
+    type: 'Stretch',
+    title,
+    durationMin: 15,
+    note,
+    exercises: [
+      { name: 'ยืดเหยียดหัวไหล่ หลัง ขา (Mobility)', detail: '10–15 นาที (ไม่บังคับ)', eq: 'ยืดเหยียด' },
+      { name: 'เดินผ่อนคลายเบาๆ', detail: '15–20 นาที เพื่อช่วยฟื้นตัว', eq: 'Active Recovery' }
+    ]
+  });
+
+  const n = Number(daysPerWeek || 5);
+  if (n === 4) {
+    return [caliFullA, makeZone2(0), restDay('พัก / ยืดเหยียดเบาๆ'), caliFullB, restDay('พักฟื้น (Rest Day)'), makeZone2(10, 'วิ่ง Zone 2 (Long Easy)'), restDay()];
+  }
+  if (n === 6) {
+    return [caliPull, makeZone2(0), caliPush, makeZone2(0), caliFullA, makeZone2(15, 'วิ่ง Zone 2 (Long Easy)'), restDay()];
+  }
+  // default 5 days: 3 Calisthenics + 2 Zone 2
+  return [caliPull, makeZone2(0), caliPush, makeZone2(0), caliFullB, restDay('พัก / ยืดเหยียด (Active Recovery)'), restDay()];
+}
+
+function setWorkoutSubTab(sub) {
+  state.ui.workoutSubTab = sub;
+  render();
+}
+
+function selectPlanDay(idx) {
+  state.ui.planDayIdx = idx;
+  render();
+}
+
+async function saveWorkoutPlanCfg(ev) {
+  const cfg = {
+    level: $('#planLevel').value,
+    daysPerWeek: Number($('#planDays').value || 5),
+    z2Min: Number($('#planZ2Min').value || 40),
+    focus: $('#planFocus').value
+  };
+  state.data.workoutPlan = {
+    ...(state.data.workoutPlan || {}),
+    cfg,
+    updatedAt: new Date().toISOString()
+  };
+  const btn = ev?.currentTarget;
+  await withBtnLoading(btn, 'กำลังสร้างแผน...', () => saveData('Update workout plan'));
+}
+
+function togglePlanExercise(dayIdx, exIdx) {
+  const date = state.selectedDate;
+  if (!state.data.workoutPlan) state.data.workoutPlan = { cfg: getWorkoutPlanCfg(), done: {} };
+  if (!state.data.workoutPlan.done) state.data.workoutPlan.done = {};
+  const list = Array.isArray(state.data.workoutPlan.done[date]) ? [...state.data.workoutPlan.done[date]] : [];
+  const key = `${dayIdx}-${exIdx}`;
+  const i = list.indexOf(key);
+  if (i >= 0) list.splice(i, 1); else list.push(key);
+  state.data.workoutPlan.done[date] = list;
+  render();
+  saveData('Toggle workout plan exercise');
+}
+
+async function logPlannedWorkout(dayIdx, ev) {
+  const plan = buildWorkoutPlan();
+  const day = plan[dayIdx];
+  if (!day) return;
+  const w = Number(state.data.profile?.weight || 64.6);
+  const met = day.type === 'Zone 2' ? 6.0 : day.type === 'Calisthenics' ? 5.8 : 2.5;
+  const cal = Math.round(met * w * (day.durationMin / 60));
+  const item = {
+    id: uid('workout'),
+    source: 'plan',
+    date: state.selectedDate,
+    time: new Date().toTimeString().slice(0, 5),
+    type: day.type,
+    name: day.title,
+    durationMin: day.durationMin,
+    distanceKm: 0,
+    calories: cal
+  };
+  state.data.workouts.unshift(item);
+  const btn = ev?.currentTarget;
+  await withBtnLoading(btn, 'กำลังบันทึก...', () => saveData('Log planned workout'));
+}
+
+function renderWorkoutPlanView() {
+  const cfg = getWorkoutPlanCfg();
+  const plan = buildWorkoutPlan(cfg);
+  const todayIdx = weekdayMon0(state.selectedDate);
+  const activeIdx = state.ui.planDayIdx === null || state.ui.planDayIdx === undefined ? todayIdx : state.ui.planDayIdx;
+  const day = plan[activeIdx] || plan[0];
+  const doneList = state.data.workoutPlan?.done?.[state.selectedDate] || [];
+  const doneCount = day.exercises.filter((_, i) => doneList.includes(`${activeIdx}-${i}`)).length;
+  const badgeColor = day.kind === 'calisthenics'
+    ? 'bg-orange-500 text-white'
+    : day.kind === 'zone2'
+    ? 'bg-emerald-500 text-white'
+    : 'bg-stone-300 text-stone-700';
+
+  return `
+    ${card(`
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h2 class="text-lg font-black">แผน Calisthenics + วิ่ง Zone 2</h2>
+          <p class="text-xs text-stone-500">อุปกรณ์หลัก: บาร์โหน & บาร์คู่ (Dip) สลับวิ่งโซน 2</p>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2 mb-3">
+        <div>
+          <label class="block text-xs font-black text-stone-500 mb-1">ระดับ</label>
+          <select id="planLevel" class="w-full bg-stone-100 rounded-2xl px-3 py-2.5 text-sm font-bold outline-none">
+            <option value="beginner" ${cfg.level==='beginner'?'selected':''}>มือใหม่ (Beginner)</option>
+            <option value="intermediate" ${cfg.level==='intermediate'?'selected':''}>ปานกลาง (Intermediate)</option>
+            <option value="advanced" ${cfg.level==='advanced'?'selected':''}>ก้าวหน้า (Advanced)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-black text-stone-500 mb-1">ความถี่/สัปดาห์</label>
+          <select id="planDays" class="w-full bg-stone-100 rounded-2xl px-3 py-2.5 text-sm font-bold outline-none">
+            <option value="4" ${Number(cfg.daysPerWeek)===4?'selected':''}>4 วัน (Cali 2 • Z2 2)</option>
+            <option value="5" ${Number(cfg.daysPerWeek)===5?'selected':''}>5 วัน (Cali 3 • Z2 2)</option>
+            <option value="6" ${Number(cfg.daysPerWeek)===6?'selected':''}>6 วัน (Cali 3 • Z2 3)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-black text-stone-500 mb-1">วิ่ง Zone 2 / ครั้ง</label>
+          <select id="planZ2Min" class="w-full bg-stone-100 rounded-2xl px-3 py-2.5 text-sm font-bold outline-none">
+            ${[30,40,45,60].map(m => `<option value="${m}" ${Number(cfg.z2Min)===m?'selected':''}>${m} นาที</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-black text-stone-500 mb-1">จุดเน้น Calisthenics</label>
+          <select id="planFocus" class="w-full bg-stone-100 rounded-2xl px-3 py-2.5 text-sm font-bold outline-none">
+            <option value="balanced" ${cfg.focus==='balanced'?'selected':''}>สมดุล (ดึง+ดิป)</option>
+            <option value="pull" ${cfg.focus==='pull'?'selected':''}>เน้นบาร์โหน (Pull)</option>
+            <option value="push" ${cfg.focus==='push'?'selected':''}>เน้นบาร์คู่ (Dip)</option>
+          </select>
+        </div>
+      </div>
+      <button type="button" onclick="saveWorkoutPlanCfg(event)" class="w-full bg-stone-950 text-white rounded-2xl py-2.5 font-black text-xs">⚡ อัปเดตแผนการฝึก</button>
+    `)}
+
+    ${card(`
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="font-black text-base">ตารางรายสัปดาห์</h3>
+        <span class="text-xs text-stone-500">Zone 2: ${zone2HrText().split(' ')[0]}</span>
+      </div>
+      <div class="grid grid-cols-7 gap-1.5 mb-4">
+        ${plan.map((p, idx) => {
+          const isSelected = idx === activeIdx;
+          const isToday = idx === todayIdx;
+          const icon = p.kind === 'calisthenics' ? '💪' : p.kind === 'zone2' ? '🏃' : '🧘';
+          const cls = isSelected
+            ? 'bg-stone-950 text-white shadow'
+            : isToday
+            ? 'bg-orange-50 text-stone-900 border border-orange-300'
+            : 'bg-stone-100 text-stone-700';
+          return `<button type="button" onclick="selectPlanDay(${idx})" class="rounded-2xl py-2 px-1 flex flex-col items-center justify-center ${cls}">
+            <span class="text-[11px] font-black">${PLAN_DAYS_TH[idx]}</span>
+            <span class="text-base leading-tight my-0.5">${icon}</span>
+            <span class="text-[9px] opacity-75">${p.kind==='calisthenics'?'Cali':p.kind==='zone2'?'Z2':'พัก'}</span>
+          </button>`;
+        }).join('')}
+      </div>
+
+      <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-200/70">
+        <div class="flex items-start justify-between gap-2 mb-2">
+          <div>
+            <div class="flex items-center gap-1.5 mb-1">
+              <span class="text-[11px] font-black px-2 py-0.5 rounded-full ${badgeColor}">${PLAN_DAYS_FULL[activeIdx]}${activeIdx===todayIdx?' • วันนี้':''}</span>
+              <span class="text-xs text-stone-500">⏱️ ~${day.durationMin} นาที</span>
+            </div>
+            <h4 class="font-black text-base text-stone-900">${day.title}</h4>
+            <p class="text-xs text-stone-500 mt-0.5">${day.note}</p>
+          </div>
+          <span class="text-xs font-black text-stone-500 whitespace-nowrap">${doneCount}/${day.exercises.length}</span>
+        </div>
+
+        <div class="divide-y divide-stone-200/70 my-2">
+          ${day.exercises.map((ex, exIdx) => {
+            const checked = doneList.includes(`${activeIdx}-${exIdx}`);
+            return `<label class="flex items-start gap-3 py-2.5 cursor-pointer">
+              <input type="checkbox" ${checked?'checked':''} onchange="togglePlanExercise(${activeIdx},${exIdx})" class="mt-1 w-4 h-4 accent-stone-950 rounded" />
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-sm font-bold ${checked?'line-through text-stone-400':'text-stone-900'}">${ex.name}</span>
+                  <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-white border border-stone-200 text-stone-600">${ex.eq}</span>
+                </div>
+                <div class="text-xs text-stone-500 mt-0.5">${ex.detail}</div>
+              </div>
+            </label>`;
+          }).join('')}
+        </div>
+
+        <button type="button" onclick="logPlannedWorkout(${activeIdx}, event)" class="w-full mt-2 bg-stone-950 text-white rounded-2xl py-3 font-black text-xs">
+          ✅ บันทึกเข้า Workout วันที่ ${state.selectedDate}
+        </button>
+      </div>
+    `)}
+  `;
+}
+
 function renderWorkout() {
   const d=dayTotals();
-  const isOwner = !!(state.user?.email && CONFIG.OWNER_EMAIL && state.user.email.toLowerCase() === CONFIG.OWNER_EMAIL.toLowerCase());
+  const sub = state.ui.workoutSubTab || 'log';
+  const todayPlan = buildWorkoutPlan()[weekdayMon0(state.selectedDate)];
+  const subTabBar = `<div class="bg-white rounded-2xl p-1.5 shadow-sm border border-stone-200/70 grid grid-cols-2 gap-1.5 mb-4">
+    <button type="button" onclick="setWorkoutSubTab('log')" class="rounded-xl py-2.5 text-xs font-black ${sub==='log'?'bg-stone-950 text-white':'text-stone-600'}">📝 บันทึกการออกกำลัง</button>
+    <button type="button" onclick="setWorkoutSubTab('plan')" class="rounded-xl py-2.5 text-xs font-black ${sub==='plan'?'bg-stone-950 text-white':'text-stone-600'}">📋 แผนฝึก Cali + Zone 2</button>
+  </div>`;
+
+  if (sub === 'plan') {
+    return `${subTabBar}${renderWorkoutPlanView()}`;
+  }
+
   return `
+    ${subTabBar}
+    ${card(`<div class="flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="text-[11px] font-black text-orange-600">📋 แผนฝึกวันที่เลือก (${PLAN_DAYS_FULL[weekdayMon0(state.selectedDate)]})</div>
+        <div class="text-sm font-black text-stone-900 truncate">${todayPlan.title}</div>
+      </div>
+      <button type="button" onclick="state.ui.planDayIdx=weekdayMon0(state.selectedDate);setWorkoutSubTab('plan')" class="bg-stone-950 text-white text-xs font-black px-3 py-2 rounded-xl whitespace-nowrap">ดูตาราง →</button>
+    </div>`)}
     ${card(`<div class="flex items-center justify-between mb-3"><h2 class="text-xl font-black">ออกกำลังกายวันนี้</h2></div>
       <div class="bg-stone-950 text-white rounded-[26px] p-4 grid grid-cols-2 gap-4 mb-4"><div><div class="text-2xl">🔥</div><div class="text-xs text-white/60">เผาผลาญ</div><div class="text-3xl font-black">${fmt(d.burned)}</div><div class="text-xs">kcal</div></div><div><div class="text-2xl">⏱️</div><div class="text-xs text-white/60">เวลารวม</div><div class="text-3xl font-black">${fmt(sum(d.workouts,'durationMin'))}</div><div class="text-xs">นาที</div></div></div>
-      ${input('วันที่', 'workDate', state.selectedDate, 'date', `onchange="state.selectedDate=this.value;render()"`)}
+      ${input('วันที่', 'workDate', state.selectedDate, 'date', `onchange="state.selectedDate=this.value;state.ui.planDayIdx=null;render()"`)}
       <label class="block text-xs font-black text-stone-500 mb-1">ประเภท</label>
-      <div class="flex gap-2 mb-2">${['Run','Basketball','Calisthenics'].map(t=>`<button type="button" onclick="selectWorkType('${t}')" class="flex-1 bg-stone-100 rounded-2xl py-2 text-xs font-black">${workEmoji(t)} ${t}</button>`).join('')}</div>
+      <div class="flex gap-2 mb-2">${['Calisthenics','Zone 2','Run','Basketball'].map(t=>`<button type="button" onclick="selectWorkType('${t}')" class="flex-1 bg-stone-100 rounded-2xl py-2 text-xs font-black">${workEmoji(t)} ${t}</button>`).join('')}</div>
       <div class="relative mb-3" id="workTypeWrap">
-        <input id="workTypeInput" autocomplete="off" value="Run" placeholder="ค้นหา เช่น run, yoga..." class="w-full bg-stone-100 rounded-2xl px-4 py-3 outline-none" oninput="filterWorkTypes()" onfocus="openWorkTypeList()" onblur="setTimeout(closeWorkTypeList,150)" />
-        <input type="hidden" id="workType" value="Run" />
+        <input id="workTypeInput" autocomplete="off" value="Calisthenics" placeholder="ค้นหา เช่น run, yoga..." class="w-full bg-stone-100 rounded-2xl px-4 py-3 outline-none" oninput="filterWorkTypes()" onfocus="openWorkTypeList()" onblur="setTimeout(closeWorkTypeList,150)" />
+        <input type="hidden" id="workType" value="Calisthenics" />
         <div id="workTypeList" class="absolute z-50 w-full bg-white border border-stone-200 rounded-2xl shadow-lg mt-1 overflow-y-auto hidden" style="max-height:220px"></div>
       </div>
-      ${input('ชื่อกิจกรรม', 'workName', '', 'text', 'placeholder="เช่น Zone 2 treadmill"')}
+      ${input('ชื่อกิจกรรม', 'workName', '', 'text', 'placeholder="เช่น Pull-ups + Dips หรือ วิ่ง Zone 2"')}
       <div class="grid grid-cols-3 gap-2"><div>${input('นาที', 'workMin', '', 'number')}</div><div>${input('ระยะ km', 'workKm', '', 'number', 'step="0.01"')}</div><div>${input('kcal', 'workCal', '', 'number')}</div></div>
       <div class="grid grid-cols-3 gap-2">
         <button type="button" onclick="estimateWorkoutCal()" class="bg-stone-100 rounded-2xl py-3 font-black text-xs">คำนวณ kcal</button>
